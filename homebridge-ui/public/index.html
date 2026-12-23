@@ -75,6 +75,18 @@
 			</div>
 		</div>
 
+		<div class="mb-3">
+			<label for="rsCapacity" class="form-label">Show Remaining Capacity As</label>
+			<select id="rsCapacity" class="form-select">
+				<option value="filter">Filter life (default)</option>
+				<option value="light">Light sensor (1 lux = 1%)</option>
+				<option value="none">Don't show</option>
+			</select>
+			<div class="form-text">
+				Some versions of the Home app may not show filter life. If you can't find it, use the light sensor.
+			</div>
+		</div>
+
 		<p class="mb-0 text-muted">
 			Changes are saved to the plugin configuration immediately. Click
 			<strong>Save</strong> in Homebridge to apply them.
@@ -164,12 +176,21 @@ function buildMailtoHref(raw) {
 	return 'mailto:' + email;
 }
 
+// Values come from the RainSoft API: always insert them as text, never as HTML
+function setLink(el, href, text) {
+	var a = document.createElement('a');
+	a.href = href;
+	a.textContent = text;
+	el.replaceChildren(a);
+}
+
 homebridge.addEventListener('ready', async () => {
 	// ----- DOM refs -----
 	var nameInput = document.getElementById('rsName');
 	var emailInput = document.getElementById('rsEmail');
 	var passwordInput = document.getElementById('rsPassword');
 	var pollSelect = document.getElementById('rsPoll');
+	var capacitySelect = document.getElementById('rsCapacity');
 	var signOutBtn = document.getElementById('rainsoft-signout-btn');
 	var statusEl = document.getElementById('rainsoft-status');
 	var passwordToggle = document.getElementById('rsPasswordToggle');
@@ -283,6 +304,16 @@ homebridge.addEventListener('ready', async () => {
 			pollSelect.value = '1800';
 		}
 		updatePollHelp(currentPoll);
+	}
+
+	if (capacitySelect) {
+		capacitySelect.value = cfg.capacityDisplay || 'filter';
+		capacitySelect.addEventListener('change', function () {
+			updateConfig({ capacityDisplay: capacitySelect.value })
+				.catch(function (e) {
+					console.error('[rainsoft-ui] failed to update capacityDisplay:', e);
+				});
+		});
 	}
 
 	// Listen for changes and write back to config
@@ -437,8 +468,7 @@ homebridge.addEventListener('ready', async () => {
 			if (info.dealerPhone) {
 				var telHref = buildTelHref(info.dealerPhone);
 				if (telHref) {
-					dealerPhoneEl.innerHTML =
-						'<a href="' + telHref + '">' + info.dealerPhone + '</a>';
+					setLink(dealerPhoneEl, telHref, info.dealerPhone);
 				} else {
 					dealerPhoneEl.textContent = info.dealerPhone;
 				}
@@ -451,9 +481,7 @@ homebridge.addEventListener('ready', async () => {
 			if (info.dealerEmail) {
 				var mailHref = buildMailtoHref(info.dealerEmail);
 				if (mailHref) {
-					var safeEmail = String(info.dealerEmail).trim();
-					dealerEmailEl.innerHTML =
-						'<a href="' + mailHref + '">' + safeEmail + '</a>';
+					setLink(dealerEmailEl, mailHref, String(info.dealerEmail).trim());
 				} else {
 					dealerEmailEl.textContent = info.dealerEmail;
 				}
@@ -463,17 +491,11 @@ homebridge.addEventListener('ready', async () => {
 		}
 	
 		if (lastRegenEl) {
-			var last = formatDate(info.lastRegenDate);
-			lastRegenEl.innerHTML = last === '—'
-				? '—'
-				: '<small>' + last + '</small>';
+			lastRegenEl.textContent = formatDate(info.lastRegenDate);
 		}
 	
 		if (asOfEl) {
-			var asOf = formatDate(info.asOf);
-			asOfEl.innerHTML = asOf === '—'
-				? '—'
-				: '<small>' + asOf + '</small>';
+			asOfEl.textContent = formatDate(info.asOf);
 		}
 	
 		if (contentEl) contentEl.style.display = '';

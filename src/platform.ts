@@ -15,6 +15,10 @@ import { RainsoftRemindAccessory } from './platformAccessory';
 const identityStore = require('../lib/identityStore.js');
 const RainsoftApi = require('../lib/rainsoftApi.js');
 
+const DEFAULT_POLL_SECONDS = 1800; // matches config.schema.json
+const MIN_POLL_SECONDS = 60;
+const RETRY_SECONDS = 300; // after a failed poll, don't wait out a long interval
+
 export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	// Expose HAP classes as getters so we don't access this.api before it's ready
 	public get Service() {
@@ -25,12 +29,16 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	}
 	private ensuredOnce = false;
 	private pollTimer: NodeJS.Timeout | null = null;
-	private pollSeconds = 300;
+	private pollSeconds = DEFAULT_POLL_SECONDS;
 
 	public readonly accessories: PlatformAccessory[] = [];
 	private activeAccessory: RainsoftRemindAccessory | null = null;
 
 	private readonly apiClient: any;
+
+	// Credentials and token stay in memory. Never put them in accessory.context:
+	// Homebridge writes that to disk in cachedAccessories.
+	private readonly session: any;
 
 	private isConfigured(): boolean {
 
@@ -60,7 +68,11 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		public readonly api: API,
 	) {
 		this.apiClient = new RainsoftApi(this.log);
-		this.pollSeconds = Number((this.config as any)?.pollSeconds ?? 300);
+		this.session = this.buildContextFromConfig();
+		const configuredPoll = Number((this.config as any)?.pollSeconds);
+		this.pollSeconds = configuredPoll > 0
+			? Math.max(MIN_POLL_SECONDS, configuredPoll)
+			: DEFAULT_POLL_SECONDS;
 
 		this.api.on('didFinishLaunching', async () => {
 		
@@ -74,7 +86,6 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		
 			try {
 				await this.ensureAccessory();
-				await this.ensureIdentity();
 				this.startPolling();
 			} catch (err) {
 				this.log.error('[rainsoft-remind] Startup error:', String(err));
@@ -118,6 +129,8 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	configureAccessory(accessory: PlatformAccessory) {
 		// HB is restoring a previously registered accessory
 		this.log.info('[rainsoft-remind] restoring cached accessory:', accessory.displayName);
+		// Versions before 0.5.1 saved the email, password and token here
+		accessory.context = {};
 		this.accessories.push(accessory);
 		this.activeAccessory = new RainsoftRemindAccessory(this, accessory);
 	}
@@ -130,11 +143,8 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		if (this.accessories.length > 0) {
 			// Use first cached accessory
 			const accessory = this.accessories[0];
-			// normalize context
-			accessory.context.rainsoft = {
-				...(accessory.context.rainsoft ?? {}),
-				...this.buildContextFromConfig(),
-			};
+			// Save now so credentials cleared in configureAccessory() leave the disk immediately
+			this.api.updatePlatformAccessories(this.accessories);
 			this.activeAccessory = new RainsoftRemindAccessory(this, accessory);
 			this.log.info('[rainsoft-remind] using cached accessory');
 			return;
@@ -146,7 +156,6 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		const uuid = this.api.hap.uuid.generate(String(deviceIdForUuid));
 
 		const accessory = new this.api.platformAccessory(name, uuid);
-		accessory.context.rainsoft = this.buildContextFromConfig();
 
 		this.activeAccessory = new RainsoftRemindAccessory(this, accessory);
 		this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
@@ -157,13 +166,12 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	// --- first-run identity bootstrap (writes deviceId/serial/model/firmware/dealer to disk)
 	private async ensureIdentity() {
 		const storagePath = this.api.user.storagePath();
-		const ctx = this.activeAccessory?.accessory.context.rainsoft || this.buildContextFromConfig();
+		const ctx = this.session;
 		const store = identityStore.load(storagePath);
 	
 		// If we already have a deviceId on disk, propagate it and refresh info
 		if (store.deviceId) {
 			ctx.deviceId = ctx.deviceId ?? store.deviceId;
-			if (this.activeAccessory) this.activeAccessory.accessory.context.rainsoft = ctx;
 			this.log.info('[rainsoft-remind] using stored deviceId:', store.deviceId);
 			this.activeAccessory?.refreshAccessoryInfoFromStore?.();
 			return;
@@ -192,7 +200,7 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 				dealerEmail: acct.dealerEmail ?? undefined,
 			});
 			ctx.deviceId = acct.deviceId;
-			if (this.activeAccessory) this.activeAccessory.accessory.context.rainsoft = ctx;
+			ctx.authToken = acct.authToken; // reuse the login we just did
 			this.log.info('[rainsoft-remind] discovered deviceId:', acct.deviceId);
 			this.activeAccessory?.refreshAccessoryInfoFromStore?.();
 		} catch (e) {
@@ -204,11 +212,15 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	private startPolling() {
 		this.stopPolling();
 		const run = async () => {
+			let ok = false;
 			try {
-				await this.pollOnce();
-			} finally {
-				this.pollTimer = setTimeout(run, this.pollSeconds * 1000);
+				ok = await this.pollOnce();
+			} catch (err) {
+				this.log.error('[rainsoft-remind] poll failed:', String(err));
 			}
+			const delay = ok ? this.pollSeconds : Math.min(this.pollSeconds, RETRY_SECONDS);
+			if (!ok) this.log.warn(`[rainsoft-remind] no data this time; retrying in ${delay}s`);
+			this.pollTimer = setTimeout(run, delay * 1000);
 		};
 		run();
 	}
@@ -217,21 +229,21 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		this.pollTimer = null;
 	}
 	// --- core refresh: shared by poll loop and UI "force refresh"
-	private async refreshFromCloud(force: boolean): Promise<void> {
+	private async refreshFromCloud(force: boolean): Promise<boolean> {
 		const wrapped = this.activeAccessory;
 		if (!wrapped) {
-			return;
+			return false;
 		}
 	
-		const ctx = wrapped.accessory.context?.rainsoft || this.buildContextFromConfig();
+		const ctx = this.session;
 		const storagePath = this.api.user.storagePath();
 		const store = identityStore.load(storagePath);
 	
 		// Ensure we have a deviceId
 		ctx.deviceId = ctx.deviceId ?? store.deviceId;
 		if (!ctx.deviceId) {
-			this.log.warn('[rainsoft-remind] refreshFromCloud: no deviceId yet; skipping');
-			return;
+			this.log.warn('[rainsoft-remind] no deviceId yet; cannot read device');
+			return false;
 		}
 	
 		// For a forced refresh, make sure the context allows forceUpdate
@@ -242,8 +254,7 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		// Fetch normalized live snapshot (salt %, capacity %, status)
 		const snap = await this.apiClient.fetchDeviceSnapshot(ctx, { force });
 		if (!snap) {
-			this.log.warn('[rainsoft-remind] refreshFromCloud: no snapshot returned');
-			return;
+			return false;
 		}
 	
 		// Persist identity details
@@ -264,15 +275,23 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 			asOf: snap.asOf || new Date().toISOString(),
 		});
 	
-		// Update context + accessory state
-		wrapped.accessory.context.rainsoft = ctx;
-		wrapped.accessory.context.lastRainsoftStatus = snap;
+		// Update accessory state
 		await wrapped.updateFromSnapshot(snap);
+
+		const pct = (n: number | null) => (n === null ? 'unknown' : `${Math.round(n)}%`);
+		this.log.info(
+			`[rainsoft-remind] updated ${snap.prettyModel}: status ${snap.systemStatusName}, ` +
+			`salt ${pct(snap.saltPct)}, capacity ${pct(snap.capacityRemaining)}`,
+		);
+		return true;
 	}
 
-	// Single poll tick
-	private async pollOnce() {
-		await this.refreshFromCloud(false);
+	// Single poll tick. Discovery runs here so a failure at startup is retried.
+	private async pollOnce(): Promise<boolean> {
+		if (!this.session.deviceId) {
+			await this.ensureIdentity();
+		}
+		return this.refreshFromCloud(false);
 	}
 	
 	// ### 🧩 Config → context: normalize user config into what the API expects

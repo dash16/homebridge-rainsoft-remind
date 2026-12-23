@@ -19,16 +19,16 @@
 - HomeKit integration for easy monitoring
 	- Reports **salt level** as a Battery Level sensor  
 	- Reports **system status** (normal / needs attention) as a Contact Sensor  
-	- Reports **remaining capacity until regeneration** as a Humidity Sensor  
+	- Reports **remaining capacity until regeneration** as Filter Life (or a Light Sensor)  
 - Configurable polling interval and “force update” option
 
 ## Requirements
 
-- **Node.js:** v20, v22, or v24 (current LTS releases)
+- **Node.js:** v20, v22, v24, or v26
 - **Homebridge:** v1.8.0 or newer (including 2.0)
 - **Platform type:** Dynamic platform plugin (single accessory representing your RainSoft system)
 
-Tested on Node.js v20, v22, and v24 with Homebridge v1.8+.
+v0.5.1 was tested on Node.js v26 with Homebridge v2.6.
 
 ## Installation
 1. **Install via Homebridge UI:**
@@ -54,18 +54,19 @@ The plugin securely authenticates to the RainSoft Remind API, discovers your dev
 2. Enable HTTPS proxying and connect your phone or tablet to the same Wi-Fi network.
 3. Open the **RainSoft Remind** app and refresh the *System Info* screen.
 4. In Charles, look for a request like:
-   `https://api.rainsoftremind.com/device/123456/status`
+   `https://remind.rainsoft.com/api/remindapp/v2/device/123456`
    - The `123456` part of that URL is your **Device ID**.
 5. In that same request, look under **Headers** for:
    `X-Remind-Auth-Token: abcd1234-example-token-5678`
    - That long string is your **Auth Token**.
-6. Copy those two values into the Homebridge plugin configuration fields.
+6. Add them to the plugin's block in the Homebridge **JSON config** (they are not on the settings page) as `"deviceId"` and `"authToken"`. The plugin cannot renew an expired token without your email and password.
 
 ### Security Notes
 ⚠️ **This plugin is unofficial and not affiliated with RainSoft.**
 
-- Your Auth Token allows access to your RainSoft Remind account data.
-- The token is stored only in your local Homebridge config and is sent only to the official RainSoft Remind API.
+- Your email and password are stored in Homebridge's `config.json`. The login token is kept in memory only (unless you put one in `config.json` yourself).
+- Credentials are sent only to `remind.rainsoft.com` over HTTPS. Redirects are not followed.
+- Versions before 0.5.1 also saved the email, password and token in `accessories/cachedAccessories*`. The file is cleaned when 0.5.1 first starts, and Homebridge's `.bak` copy at the restart after that. **Older Homebridge backups still contain them.**
 - Do **not** share screenshots of your Homebridge config screen publicly.
 
 ## Configuration
@@ -78,6 +79,7 @@ After installing, open the plugin’s Settings page in Homebridge UI.
 | **Email**    		   | Username used in RainSoft Remind to log in  |
 | **Password**    	   | Password used in RainSoft Remind to log in  |
 | **Polling Interval** | How often to refresh (default 1800 s)       |
+| **Show Remaining Capacity As** | Filter life (default), light sensor, or hidden |
 
 
 1. In Homebridge UI:
@@ -109,7 +111,7 @@ Security note:
 * Contact sensor - Off when the system is working normally.  Will flip on when the system has an alert or needs your attention, such as low salt levels or active regeneration.
 * Occupancy sensor - When RainSoft system is actively regenerating, shows occupancy.
 * Battery - Shows remaining salt in tank.
-* Humidity Sensor - Shows capacity remaining before regeneration of resin filters.
+* Filter Life - Shows capacity remaining before regeneration of the resin. Can be changed to a Light Sensor (1 lux = 1%) or hidden in the plugin settings.
 
 ---
 
@@ -117,9 +119,10 @@ Security note:
 
 🧰 Troubleshooting
 
-* “Authentication failed” → Verify your RainSoft Remind username/password by logging in at remind.rainsoft.com
+* “login failed” → Verify your RainSoft Remind username/password by logging in at remind.rainsoft.com
 * No device found → Ensure your controller is connected to Wi-Fi and visible in the Remind mobile app.
-* API timeout → Increase the pollSeconds value to reduce request frequency.
+* Requests time out after 20 seconds, and a failed poll is retried within 5 minutes.
+* Each successful poll logs a line such as `updated EC5-75-CV: status Normal, salt 80%, capacity 77%`. If you see that but nothing in the Home app, check pairing: a plugin running as a **child bridge** has its own QR code and must be added to Home separately.
 
 Run Homebridge in debug mode to see polling logs:
 ```bash
@@ -128,6 +131,9 @@ homebridge -D
 
 ## 📦 Version History
 
+* v0.5.1 - Security fixes for stored credentials, redirects and API values.
+* v0.5.0 - Capacity is shown as Filter Life instead of a Humidity Sensor.
+* v0.4.10 - Node.js 26 support, request timeouts, discovery retries, clearer logging.
 * v0.4.1 - v0.4.5 - Stability passes, fixed bugs introduced by plugin rewrite.
 * v0.4.0 - Plugin rewrite using [Homebridge plugin template](https://github.com/homebridge/homebridge-plugin-template)
 * v0.3.0 “Autodiscovery” – Full automatic login and device discovery (no Charles Proxy needed)
