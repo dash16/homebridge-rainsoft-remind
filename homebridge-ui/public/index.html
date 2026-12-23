@@ -75,6 +75,26 @@
 			</div>
 		</div>
 
+		<div class="mb-3">
+			<label for="rsCapacity" class="form-label">Show Remaining Capacity As</label>
+			<select id="rsCapacity" class="form-select">
+				<option value="filter">Filter life (default)</option>
+				<option value="light">Light sensor (1 lux = 1%)</option>
+				<option value="none">Don't show</option>
+			</select>
+			<div class="form-text">
+				Some versions of the Home app may not show filter life. If you can't find it, use the light sensor.
+			</div>
+		</div>
+
+		<div class="mb-3 form-check">
+			<input type="checkbox" id="rsVacation" class="form-check-input">
+			<label for="rsVacation" class="form-check-label">Add a Vacation Mode switch to HomeKit</label>
+			<div class="form-text">
+				Turning the switch on or off in Home changes the setting on your softener. Scenes, automations and Siri can use it too.
+			</div>
+		</div>
+
 		<p class="mb-0 text-muted">
 			Changes are saved to the plugin configuration immediately. Click
 			<strong>Save</strong> in Homebridge to apply them.
@@ -85,7 +105,7 @@
 <!-- Dealer & Regeneration Details -->
 <div class="card mb-4">
 	<div class="card-header d-flex justify-content-between align-items-center">
-		<span>Dealer &amp; Regeneration Details</span>
+		<span>Dealer, Regeneration &amp; Water Use</span>
 	<!--	<button
 			type="button"
 			class="btn btn-outline-secondary btn-sm"
@@ -123,12 +143,24 @@
 				<dt class="col-sm-3">Last Regen</dt>
 				<dd class="col-sm-9 text-muted" id="rainsoft-last-regen">—</dd>
 
+				<dt class="col-sm-3">Daily Water Use</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-daily">—</dd>
+
+				<dt class="col-sm-3">Water Use, 28 Days</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-28day">—</dd>
+
+				<dt class="col-sm-3">Water Since Last Regen</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-regen">—</dd>
+
+				<dt class="col-sm-3">Lifetime Water Use</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-lifetime">—</dd>
+
 				<dt class="col-sm-3">Snapshot As Of</dt>
 				<dd class="col-sm-9 text-muted" id="rainsoft-as-of">—</dd>
 			</dl>
 		</div>
 		<div class="card-header">
-			Dealer &amp; Regeneration Details
+			Dealer, Regeneration &amp; Water Use
 			<small class="text-muted d-block">
 				Read-only information fetched from your RainSoft account.
 			</small>
@@ -164,12 +196,25 @@ function buildMailtoHref(raw) {
 	return 'mailto:' + email;
 }
 
+function formatGallons(value) {
+	return typeof value === 'number' ? Math.round(value).toLocaleString() + ' gal' : 'Not reported';
+}
+
+// Values come from the RainSoft API: always insert them as text, never as HTML
+function setLink(el, href, text) {
+	var a = document.createElement('a');
+	a.href = href;
+	a.textContent = text;
+	el.replaceChildren(a);
+}
+
 homebridge.addEventListener('ready', async () => {
 	// ----- DOM refs -----
 	var nameInput = document.getElementById('rsName');
 	var emailInput = document.getElementById('rsEmail');
 	var passwordInput = document.getElementById('rsPassword');
 	var pollSelect = document.getElementById('rsPoll');
+	var capacitySelect = document.getElementById('rsCapacity');
 	var signOutBtn = document.getElementById('rainsoft-signout-btn');
 	var statusEl = document.getElementById('rainsoft-status');
 	var passwordToggle = document.getElementById('rsPasswordToggle');
@@ -283,6 +328,27 @@ homebridge.addEventListener('ready', async () => {
 			pollSelect.value = '1800';
 		}
 		updatePollHelp(currentPoll);
+	}
+
+	if (capacitySelect) {
+		capacitySelect.value = cfg.capacityDisplay || 'filter';
+		capacitySelect.addEventListener('change', function () {
+			updateConfig({ capacityDisplay: capacitySelect.value })
+				.catch(function (e) {
+					console.error('[rainsoft-ui] failed to update capacityDisplay:', e);
+				});
+		});
+	}
+
+	var vacationCheck = document.getElementById('rsVacation');
+	if (vacationCheck) {
+		vacationCheck.checked = cfg.vacationSwitch === true;
+		vacationCheck.addEventListener('change', function () {
+			updateConfig({ vacationSwitch: vacationCheck.checked })
+				.catch(function (e) {
+					console.error('[rainsoft-ui] failed to update vacationSwitch:', e);
+				});
+		});
 	}
 
 	// Listen for changes and write back to config
@@ -437,8 +503,7 @@ homebridge.addEventListener('ready', async () => {
 			if (info.dealerPhone) {
 				var telHref = buildTelHref(info.dealerPhone);
 				if (telHref) {
-					dealerPhoneEl.innerHTML =
-						'<a href="' + telHref + '">' + info.dealerPhone + '</a>';
+					setLink(dealerPhoneEl, telHref, info.dealerPhone);
 				} else {
 					dealerPhoneEl.textContent = info.dealerPhone;
 				}
@@ -451,9 +516,7 @@ homebridge.addEventListener('ready', async () => {
 			if (info.dealerEmail) {
 				var mailHref = buildMailtoHref(info.dealerEmail);
 				if (mailHref) {
-					var safeEmail = String(info.dealerEmail).trim();
-					dealerEmailEl.innerHTML =
-						'<a href="' + mailHref + '">' + safeEmail + '</a>';
+					setLink(dealerEmailEl, mailHref, String(info.dealerEmail).trim());
 				} else {
 					dealerEmailEl.textContent = info.dealerEmail;
 				}
@@ -463,17 +526,21 @@ homebridge.addEventListener('ready', async () => {
 		}
 	
 		if (lastRegenEl) {
-			var last = formatDate(info.lastRegenDate);
-			lastRegenEl.innerHTML = last === '—'
-				? '—'
-				: '<small>' + last + '</small>';
+			lastRegenEl.textContent = formatDate(info.lastRegenDate);
 		}
 	
+		[
+			['rainsoft-water-daily', info.waterDaily],
+			['rainsoft-water-28day', info.water28Day],
+			['rainsoft-water-regen', info.waterSinceRegen],
+			['rainsoft-water-lifetime', info.waterLifetime],
+		].forEach(function (row) {
+			var el = document.getElementById(row[0]);
+			if (el) el.textContent = formatGallons(row[1]);
+		});
+
 		if (asOfEl) {
-			var asOf = formatDate(info.asOf);
-			asOfEl.innerHTML = asOf === '—'
-				? '—'
-				: '<small>' + asOf + '</small>';
+			asOfEl.textContent = formatDate(info.asOf);
 		}
 	
 		if (contentEl) contentEl.style.display = '';

@@ -1,7 +1,7 @@
 {
 	"name": "homebridge-rainsoft-remind",
 	"displayName": "Homebridge RainSoft Remind",
-	"version": "0.4.9",
+	"version": "0.6.0",
 	"private": false,
 	"description": "Expose RainSoft Remind device data (salt %, capacity %, status) to Apple Home via Homebridge.",
 	"author": "Dustin Newell",
@@ -27,24 +27,26 @@
 		"platform": "RainsoftRemind"
 	},
 	"engines": {
-		"node": "^20.18.0 || ^22.10.0 || ^24.0.0",
+		"node": "^20.18.0 || ^22.10.0 || ^24.0.0 || ^26.0.0",
 		"homebridge": "^1.8.0 || ^2.0.0-beta.0"
 	},
 	"scripts": {
 		"build": "rimraf ./dist && tsc",
 		"lint": "eslint . --max-warnings=0",
-		"prepublishOnly": "npm run lint && npm run build",
+		"test": "node --test",
+		"prepare": "npm run build",
+		"prepublishOnly": "npm run lint && npm test",
 		"watch": "npm run build && npm link && nodemon"
 	},
 	"dependencies": {
-	"@homebridge/plugin-ui-utils": "^2.1.2",
-	"axios": "^1.12.2"
+		"@homebridge/plugin-ui-utils": "^2.1.2",
+		"axios": "^1.23.0"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.36.0",
-		"@types/node": "^24.5.2",
+		"@types/node": "^26.6.12",
 		"eslint": "^9.36.0",
-		"homebridge": "^2.0.0-beta.30",
+		"homebridge": "^2.6.0",
 		"nodemon": "^3.1.10",
 		"rimraf": "^6.0.1",
 		"ts-node": "^10.9.2",

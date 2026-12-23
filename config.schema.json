@@ -51,6 +51,32 @@
 				],
 				"default": 1800,
 				"description": "How often to poll RainSoft cloud for status updates."
+			},
+			"capacityDisplay": {
+				"title": "Show Remaining Capacity As",
+				"type": "string",
+				"oneOf": [
+					{
+						"title": "Filter life (default)",
+						"const": "filter"
+					},
+					{
+						"title": "Light sensor (1 lux = 1%)",
+						"const": "light"
+					},
+					{
+						"title": "Don't show",
+						"const": "none"
+					}
+				],
+				"default": "filter",
+				"description": "Which HomeKit service reports the capacity left before regeneration."
+			},
+			"vacationSwitch": {
+				"title": "Add a Vacation Mode Switch",
+				"type": "boolean",
+				"default": false,
+				"description": "Turning this switch on or off in Home changes the setting on your softener."
 			}
 		},
 		"required": ["name"]
@@ -63,7 +89,9 @@
 				"name",
 				"email",
 				"password",
-				"pollSeconds"
+				"pollSeconds",
+				"capacityDisplay",
+				"vacationSwitch"
 			]
 		}
 	]

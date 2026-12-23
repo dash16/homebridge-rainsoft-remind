@@ -1,3 +1,45 @@
+## v0.6.0 – Vacation mode and water use
+
+### Added
+- Optional Vacation Mode switch (`vacationSwitch`, off by default). It changes the setting on the softener. A rejected change is shown as failed in Home, and the real state is read back after 30 seconds.
+- Water use on the settings page: daily, 28 days, since last regeneration and lifetime, in gallons.
+
+## v0.5.1 – Credential and input hardening
+
+### Security
+- Email, password and login token are no longer written to Homebridge's accessory cache. Existing copies are removed: from `cachedAccessories` on first start, and from its `.bak` on the next restart. Older Homebridge backups still contain them.
+- Redirects are no longer followed, so credentials cannot be passed to another server.
+- `identity.json` and `status.json` are readable by the Homebridge user only.
+- Text from the API is stripped of control characters and limited in length, and other types are rejected. The settings page inserts it as text, not HTML.
+- Responses over 1 MB are rejected.
+
+### Fixed
+- Regeneration is detected for statuses such as "Regenerating", not only "Regeneration".
+- The low battery warning also turns on when RainSoft reports "Low Salt".
+
+## v0.5.0 – Capacity is no longer humidity
+
+### Changed
+- Remaining capacity is now reported as Filter Life instead of a Humidity Sensor, which Home averaged into room and house humidity. The old sensor is removed automatically; **automations that used it must be recreated**.
+- New `capacityDisplay` setting: `filter` (default), `light` (1 lux = 1%), or `none`.
+
+## v0.4.10 – Node 26 and reliable polling
+
+### Fixed
+- Requests to RainSoft now time out after 20 seconds. Previously a stalled request stopped polling until restart.
+- Device discovery is retried on the next poll if it fails at startup.
+- If `/device/{id}` fails or returns an unrecognized response, readings are taken from `/locations/{customerId}`.
+- Numeric strings are accepted, and missing readings are no longer reported as 0%.
+- Network errors now log their cause instead of `HTTP 0`.
+- Devices are found in any location on the account, not only the first.
+- An invalid `pollSeconds` can no longer cause continuous polling. The default is now 1800 seconds, as documented.
+
+### Changed
+- Added Node.js 26 to the supported engines.
+- Each successful poll logs a one-line summary. Auth token prefixes are no longer logged.
+- Added `prepare` so the plugin builds when installed from Git, and an API test suite (`npm test`).
+- Corrected the API address in the README.
+
 ## v0.4.8 - Spit and polish, silencio!
 
 **Release Date:** 2025-12-03

@@ -30,6 +30,11 @@ class RainsoftRemindUiServer extends HomebridgePluginUiServer {
 		
 				lastRegenDate: status.lastRegenDate ?? null,
 				asOf: status.asOf ?? null,
+
+				waterDaily: status.waterDaily ?? null,
+				water28Day: status.water28Day ?? null,
+				waterSinceRegen: status.waterSinceRegen ?? null,
+				waterLifetime: status.waterLifetime ?? null,
 			};
 		});
 
