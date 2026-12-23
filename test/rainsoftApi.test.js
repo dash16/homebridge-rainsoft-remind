@@ -158,3 +158,37 @@ test('a deviceId that could alter the request path is refused', async (t) => {
 	assert.equal(await api.fetchDeviceSnapshot(ctx({ deviceId: '../customer' })), null);
 	assert.deepEqual(calls, []);
 });
+
+test('vacation mode and water use are read, or null when missing', async (t) => {
+	const { api } = await setup(t, {
+		'/device/42': () => [200, { ...DEVICE, isVacationMode: true, dailyWaterUse: '75', water28Day: 2100, lifeTimeFlow: -1 }],
+	});
+	const snap = await api.fetchDeviceSnapshot(ctx());
+	assert.equal(snap.vacationMode, true);
+	assert.equal(snap.waterDaily, 75);
+	assert.equal(snap.water28Day, 2100);
+	assert.equal(snap.waterSinceRegen, null);
+	assert.equal(snap.waterLifetime, null);
+});
+
+test('vacation change logs in again on a stale token and sends the setting', async (t) => {
+	const bodies = [];
+	const { api, calls } = await setup(t, {
+		'/device/42/setting_changes': (req, body) => {
+			bodies.push(body);
+			return req.headers['x-remind-auth-token'] === 'good' ? [200, {}] : [401, {}];
+		},
+	});
+	assert.equal(await api.setVacationMode(ctx({ authToken: 'stale' }), true), true);
+	assert.deepEqual(calls, ['POST /device/42/setting_changes', 'POST /login', 'POST /device/42/setting_changes']);
+	const [change] = JSON.parse(new URLSearchParams(bodies[1]).get('settingChanges'));
+	assert.equal(change.vacation_mode, '1');
+	assert.ok(!Number.isNaN(Date.parse(change.set_at)));
+});
+
+test('a rejected or stalled vacation change returns false', async (t) => {
+	const { api } = await setup(t, { '/device/42/setting_changes': () => [500, {}] });
+	assert.equal(await api.setVacationMode(ctx(), false), false);
+	const stalled = await setup(t, { '/device/42/setting_changes': () => undefined });
+	assert.equal(await stalled.api.setVacationMode(ctx(), false), false);
+});

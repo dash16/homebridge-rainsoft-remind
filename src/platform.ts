@@ -17,6 +17,7 @@ const RainsoftApi = require('../lib/rainsoftApi.js');
 
 const DEFAULT_POLL_SECONDS = 1800; // matches config.schema.json
 const MIN_POLL_SECONDS = 60;
+const VACATION_RECHECK_SECONDS = 30;
 const RETRY_SECONDS = 300; // after a failed poll, don't wait out a long interval
 
 export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
@@ -29,6 +30,8 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	}
 	private ensuredOnce = false;
 	private pollTimer: NodeJS.Timeout | null = null;
+	private recheckTimer: NodeJS.Timeout | null = null;
+	private vacationQueue: Promise<unknown> = Promise.resolve();
 	private pollSeconds = DEFAULT_POLL_SECONDS;
 
 	public readonly accessories: PlatformAccessory[] = [];
@@ -227,7 +230,28 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 	private stopPolling() {
 		if (this.pollTimer) clearTimeout(this.pollTimer);
 		this.pollTimer = null;
+		if (this.recheckTimer) clearTimeout(this.recheckTimer);
+		this.recheckTimer = null;
 	}
+
+	// --- vacation switch: send one change at a time so quick toggles arrive in order
+	public setVacationMode(on: boolean): Promise<boolean> {
+		const change = this.vacationQueue.then(async () => {
+			const ok: boolean = await this.apiClient.setVacationMode(this.session, on);
+			if (ok) this.log.info(`[rainsoft-remind] vacation mode ${on ? 'on' : 'off'} requested`);
+
+			// Read back the real state, also after a failure such as a timeout
+			if (this.recheckTimer) clearTimeout(this.recheckTimer);
+			this.recheckTimer = setTimeout(() => {
+				this.refreshFromCloud(false)
+					.catch((err) => this.log.warn('[rainsoft-remind] vacation mode check failed:', String(err)));
+			}, VACATION_RECHECK_SECONDS * 1000);
+			return ok;
+		});
+		this.vacationQueue = change.catch(() => undefined);
+		return change;
+	}
+
 	// --- core refresh: shared by poll loop and UI "force refresh"
 	private async refreshFromCloud(force: boolean): Promise<boolean> {
 		const wrapped = this.activeAccessory;
@@ -273,6 +297,10 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 			lastRegenDate: snap.lastRegenDate || null,
 			nextRegenTime: snap.regenTime || null,
 			asOf: snap.asOf || new Date().toISOString(),
+			waterDaily: snap.waterDaily,
+			water28Day: snap.water28Day,
+			waterSinceRegen: snap.waterSinceRegen,
+			waterLifetime: snap.waterLifetime,
 		});
 	
 		// Update accessory state
@@ -281,7 +309,7 @@ export class RainsoftRemindPlatform implements DynamicPlatformPlugin {
 		const pct = (n: number | null) => (n === null ? 'unknown' : `${Math.round(n)}%`);
 		this.log.info(
 			`[rainsoft-remind] updated ${snap.prettyModel}: status ${snap.systemStatusName}, ` +
-			`salt ${pct(snap.saltPct)}, capacity ${pct(snap.capacityRemaining)}`,
+			`salt ${pct(snap.saltPct)}, capacity ${pct(snap.capacityRemaining)}${snap.vacationMode ? ', vacation mode on' : ''}`,
 		);
 		return true;
 	}

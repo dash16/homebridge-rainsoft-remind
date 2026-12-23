@@ -1,3 +1,9 @@
+## v0.6.0 – Vacation mode and water use
+
+### Added
+- Optional Vacation Mode switch (`vacationSwitch`, off by default). It changes the setting on the softener. A rejected change is shown as failed in Home, and the real state is read back after 30 seconds.
+- Water use on the settings page: daily, 28 days, since last regeneration and lifetime, in gallons.
+
 ## v0.5.1 – Credential and input hardening
 
 ### Security

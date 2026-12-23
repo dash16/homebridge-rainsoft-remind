@@ -28,7 +28,7 @@
 - **Homebridge:** v1.8.0 or newer (including 2.0)
 - **Platform type:** Dynamic platform plugin (single accessory representing your RainSoft system)
 
-v0.5.1 was tested on Node.js v26 with Homebridge v2.6.
+v0.6.0 was tested on Node.js v26 with Homebridge v2.6.
 
 ## Installation
 1. **Install via Homebridge UI:**
@@ -80,6 +80,9 @@ After installing, open the plugin’s Settings page in Homebridge UI.
 | **Password**    	   | Password used in RainSoft Remind to log in  |
 | **Polling Interval** | How often to refresh (default 1800 s)       |
 | **Show Remaining Capacity As** | Filter life (default), light sensor, or hidden |
+| **Vacation Mode switch** | Adds a switch that changes vacation mode on the softener (default off) |
+
+The settings page also shows water use (daily, 28 days, since last regeneration, lifetime) if your system reports it. HomeKit has no sensor type for it.
 
 
 1. In Homebridge UI:
@@ -131,6 +134,7 @@ homebridge -D
 
 ## 📦 Version History
 
+* v0.6.0 - Optional Vacation Mode switch; water use on the settings page.
 * v0.5.1 - Security fixes for stored credentials, redirects and API values.
 * v0.5.0 - Capacity is shown as Filter Life instead of a Humidity Sensor.
 * v0.4.10 - Node.js 26 support, request timeouts, discovery retries, clearer logging.

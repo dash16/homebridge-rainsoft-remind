@@ -71,6 +71,12 @@
 				],
 				"default": "filter",
 				"description": "Which HomeKit service reports the capacity left before regeneration."
+			},
+			"vacationSwitch": {
+				"title": "Add a Vacation Mode Switch",
+				"type": "boolean",
+				"default": false,
+				"description": "Turning this switch on or off in Home changes the setting on your softener."
 			}
 		},
 		"required": ["name"]
@@ -84,7 +90,8 @@
 				"email",
 				"password",
 				"pollSeconds",
-				"capacityDisplay"
+				"capacityDisplay",
+				"vacationSwitch"
 			]
 		}
 	]

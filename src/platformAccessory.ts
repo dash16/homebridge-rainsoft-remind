@@ -1,5 +1,5 @@
 // src/platformAccessory.ts
-import { Service, PlatformAccessory } from 'homebridge';
+import { Service, PlatformAccessory, CharacteristicValue } from 'homebridge';
 import { RainsoftRemindPlatform } from './platform';
 const identityStore = require('../lib/identityStore.js');
 
@@ -21,11 +21,16 @@ function buildFirmwareRevisionString(lastRegen?: string | number | Date): string
 	return `Last Regen: ${last}`;
 }
 
+// How long to trust a requested vacation change while RainSoft still reports the old state
+const VACATION_PENDING_MS = 15 * 60 * 1000;
+
 export class RainsoftRemindAccessory {
 	private statusService: Service;
 	private batteryService: Service;
 	private capacityService: Service | undefined;
 	private regenService: Service;
+	private vacationService: Service | undefined;
+	private vacationPending: { on: boolean; until: number } | null = null;
 	
 	constructor(
 		private readonly platform: RainsoftRemindPlatform,
@@ -54,6 +59,7 @@ export class RainsoftRemindAccessory {
 		  this.accessory.addService(BatteryService);
 		  		
 		this.capacityService = this.setupCapacityService();
+		this.vacationService = this.setupVacationService();
 
 		this.regenService =
 			this.accessory.getServiceById(HAP.Service.OccupancySensor, 'regen') ??
@@ -93,6 +99,7 @@ export class RainsoftRemindAccessory {
 			setName(this.capacityService, capacityName);
 			setName(this.regenService, regenName);       // (OccupancySensor)
 			setName(this.statusService, statusName);     // (Switch)
+			setName(this.vacationService, 'Vacation Mode');
 		})();
 		
 		// Accessory Information from discovery-time identity
@@ -113,6 +120,52 @@ export class RainsoftRemindAccessory {
 		}
 		if (!wanted) return undefined;
 		return this.accessory.getService(wanted) ?? this.accessory.addService(wanted, 'Capacity Remaining');
+	}
+
+	// ### 🧩 Vacation mode: opt-in, because it changes a setting on the softener
+	private setupVacationService(): Service | undefined {
+		const { Switch } = this.platform.Service;
+		const existing = this.accessory.getServiceById(Switch, 'vacation');
+		if (this.platform.config.vacationSwitch !== true) {
+			if (existing) this.accessory.removeService(existing);
+			return undefined;
+		}
+		const service = existing ?? this.accessory.addService(Switch, 'Vacation Mode', 'vacation');
+		service.getCharacteristic(this.platform.Characteristic.On)
+			.onSet((value) => this.setVacation(value));
+		return service;
+	}
+
+	private async setVacation(value: CharacteristicValue): Promise<void> {
+		const on = value === true || value === 1;
+		const { On } = this.platform.Characteristic;
+		const previous = this.vacationService?.getCharacteristic(On).value ?? false;
+		const ok = await this.platform.setVacationMode(on);
+		if (!ok) {
+			// Fail this change, then restore the previous state; otherwise Home
+			// keeps showing "No Response" until the next poll
+			setTimeout(() => this.vacationService?.updateCharacteristic(On, previous), 1000);
+			const { HapStatusError, HAPStatus } = this.platform.api.hap;
+			throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+		}
+		this.vacationPending = { on, until: Date.now() + VACATION_PENDING_MS };
+	}
+
+	private updateVacation(reported: boolean | null): void {
+		if (!this.vacationService) return;
+		if (reported === null) {
+			this.platform.log.warn('[rainsoft-remind] this system does not report vacation mode; the switch may be wrong');
+			return;
+		}
+		const pending = this.vacationPending;
+		if (pending && pending.on !== reported) {
+			if (Date.now() < pending.until) return; // not applied yet; keep showing the request
+			this.platform.log.warn(
+				`[rainsoft-remind] vacation mode is still ${reported ? 'on' : 'off'}; the softener did not apply the change`,
+			);
+		}
+		this.vacationPending = null;
+		this.vacationService.updateCharacteristic(this.platform.Characteristic.On, reported);
 	}
 
 	private updateCapacity(pct: number): void {
@@ -167,6 +220,7 @@ export class RainsoftRemindAccessory {
 		systemStatusName: string;
 		capacityRemaining: number | null; // 0–100, null = not reported
 		saltPct: number | null;           // 0–100, null = not reported
+		vacationMode: boolean | null;     // null = not reported
 	}): Promise<void> {
 		// Optional: reflect server-side name changes
 		if (status.displayName && this.accessory.displayName !== status.displayName) {
@@ -242,6 +296,8 @@ export class RainsoftRemindAccessory {
 			const cap = Math.max(0, Math.min(100, Math.round(status.capacityRemaining)));
 			this.updateCapacity(cap);
 		}
+		this.updateVacation(status.vacationMode);
+
 		// Update Regeneration occupancy state
 		const regenActive = this.isRegenerating(status);
 		this.regenService.updateCharacteristic(

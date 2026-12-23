@@ -87,6 +87,14 @@
 			</div>
 		</div>
 
+		<div class="mb-3 form-check">
+			<input type="checkbox" id="rsVacation" class="form-check-input">
+			<label for="rsVacation" class="form-check-label">Add a Vacation Mode switch to HomeKit</label>
+			<div class="form-text">
+				Turning the switch on or off in Home changes the setting on your softener. Scenes, automations and Siri can use it too.
+			</div>
+		</div>
+
 		<p class="mb-0 text-muted">
 			Changes are saved to the plugin configuration immediately. Click
 			<strong>Save</strong> in Homebridge to apply them.
@@ -97,7 +105,7 @@
 <!-- Dealer & Regeneration Details -->
 <div class="card mb-4">
 	<div class="card-header d-flex justify-content-between align-items-center">
-		<span>Dealer &amp; Regeneration Details</span>
+		<span>Dealer, Regeneration &amp; Water Use</span>
 	<!--	<button
 			type="button"
 			class="btn btn-outline-secondary btn-sm"
@@ -135,12 +143,24 @@
 				<dt class="col-sm-3">Last Regen</dt>
 				<dd class="col-sm-9 text-muted" id="rainsoft-last-regen">—</dd>
 
+				<dt class="col-sm-3">Daily Water Use</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-daily">—</dd>
+
+				<dt class="col-sm-3">Water Use, 28 Days</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-28day">—</dd>
+
+				<dt class="col-sm-3">Water Since Last Regen</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-regen">—</dd>
+
+				<dt class="col-sm-3">Lifetime Water Use</dt>
+				<dd class="col-sm-9 text-muted" id="rainsoft-water-lifetime">—</dd>
+
 				<dt class="col-sm-3">Snapshot As Of</dt>
 				<dd class="col-sm-9 text-muted" id="rainsoft-as-of">—</dd>
 			</dl>
 		</div>
 		<div class="card-header">
-			Dealer &amp; Regeneration Details
+			Dealer, Regeneration &amp; Water Use
 			<small class="text-muted d-block">
 				Read-only information fetched from your RainSoft account.
 			</small>
@@ -174,6 +194,10 @@ function buildMailtoHref(raw) {
 	// Basic sanity check; you already control the source, so keep it light
 	if (email.indexOf('@') === -1) return null;
 	return 'mailto:' + email;
+}
+
+function formatGallons(value) {
+	return typeof value === 'number' ? Math.round(value).toLocaleString() + ' gal' : 'Not reported';
 }
 
 // Values come from the RainSoft API: always insert them as text, never as HTML
@@ -312,6 +336,17 @@ homebridge.addEventListener('ready', async () => {
 			updateConfig({ capacityDisplay: capacitySelect.value })
 				.catch(function (e) {
 					console.error('[rainsoft-ui] failed to update capacityDisplay:', e);
+				});
+		});
+	}
+
+	var vacationCheck = document.getElementById('rsVacation');
+	if (vacationCheck) {
+		vacationCheck.checked = cfg.vacationSwitch === true;
+		vacationCheck.addEventListener('change', function () {
+			updateConfig({ vacationSwitch: vacationCheck.checked })
+				.catch(function (e) {
+					console.error('[rainsoft-ui] failed to update vacationSwitch:', e);
 				});
 		});
 	}
@@ -494,6 +529,16 @@ homebridge.addEventListener('ready', async () => {
 			lastRegenEl.textContent = formatDate(info.lastRegenDate);
 		}
 	
+		[
+			['rainsoft-water-daily', info.waterDaily],
+			['rainsoft-water-28day', info.water28Day],
+			['rainsoft-water-regen', info.waterSinceRegen],
+			['rainsoft-water-lifetime', info.waterLifetime],
+		].forEach(function (row) {
+			var el = document.getElementById(row[0]);
+			if (el) el.textContent = formatGallons(row[1]);
+		});
+
 		if (asOfEl) {
 			asOfEl.textContent = formatDate(info.asOf);
 		}
